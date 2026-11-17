@@ -108,6 +108,7 @@ function logout() {
       </div>
       <div class="user-area">
         <span>{{ auth.user?.email }}</span>
+        <button class="pet-world-button" type="button" :disabled="busy" @click="router.push('/cat-world')">3D 猫咪</button>
         <button class="logout-button" type="button" :disabled="busy" @click="logout">退出</button>
       </div>
     </header>

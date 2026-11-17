@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import LoginView from '../views/LoginView.vue'
 import TodosView from '../views/TodosView.vue'
+import CatWorldView from '../views/CatWorldView.vue'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -8,6 +9,7 @@ const router = createRouter({
     { path: '/', redirect: '/todos' },
     { path: '/login', component: LoginView },
     { path: '/todos', component: TodosView, meta: { requiresAuth: true } },
+    { path: '/cat-world', component: CatWorldView, meta: { requiresAuth: true } },
   ],
 })
 

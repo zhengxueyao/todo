@@ -1,0 +1,633 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cel Shading 3D Cat</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: Inter, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #171323;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      overflow: hidden;
+      background:
+        radial-gradient(circle at 50% 28%, rgba(246, 205, 174, 0.34), transparent 30%),
+        linear-gradient(180deg, #403b69 0%, #24203e 52%, #151321 100%);
+    }
+
+    #app { position: relative; width: 100vw; height: 100vh; }
+    canvas { display: block; width: 100%; height: 100%; }
+
+    .hud {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 28px 18px 20px;
+    }
+
+    .title {
+      margin: 0;
+      color: #fff7ec;
+      font-size: clamp(20px, 3vw, 34px);
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.28);
+    }
+
+    .hint {
+      margin: 10px 0 0;
+      color: #ffe9d2;
+      font-size: clamp(13px, 1.7vw, 16px);
+      opacity: 0.96;
+      text-align: center;
+      text-shadow: 0 2px 10px rgba(0, 0, 0, 0.4);
+    }
+
+    .controls {
+      pointer-events: auto;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      margin-top: auto;
+      padding: 10px;
+      border: 1px solid rgba(255, 242, 224, 0.18);
+      border-radius: 18px;
+      background: rgba(24, 19, 39, 0.48);
+      backdrop-filter: blur(12px);
+      box-shadow: 0 14px 50px rgba(0, 0, 0, 0.2);
+    }
+
+    button {
+      border: 0;
+      border-radius: 999px;
+      padding: 10px 18px;
+      color: #fff9f2;
+      background: rgba(255, 246, 232, 0.1);
+      font: inherit;
+      cursor: pointer;
+      transition: transform 160ms ease, background 160ms ease, box-shadow 160ms ease;
+    }
+
+    button:hover,
+    button.active {
+      background: #f1a576;
+      color: #321d2d;
+      box-shadow: 0 5px 18px rgba(241, 165, 118, 0.28);
+      transform: translateY(-1px);
+    }
+
+    .badge {
+      position: absolute;
+      right: 18px;
+      top: 18px;
+      padding: 6px 10px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      color: #ffe9d2;
+      background: rgba(18, 15, 30, 0.25);
+      font-size: 11px;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <main id="app">
+    <section class="hud" aria-label="猫咪控制面板">
+      <h1 class="title">Cel Shading Cat</h1>
+      <p class="hint">把鼠标移到小猫身上摸摸它（Cel Shading 风格）</p>
+      <div class="controls">
+        <button data-state="stand" class="active">站立</button>
+        <button data-state="walk">走路</button>
+        <button data-state="sleep">睡觉</button>
+      </div>
+      <span class="badge">3D Toon</span>
+    </section>
+  </main>
+
+  <script type="module">
+    import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js";
+    import { OrbitControls } from "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/controls/OrbitControls.js";
+
+    const app = document.querySelector("#app");
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.Fog(0x27223f, 7, 15);
+
+    const camera = new THREE.PerspectiveCamera(34, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 2.2, 6.8);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.18;
+    app.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.target.set(0, 1.35, 0);
+    controls.minDistance = 4.5;
+    controls.maxDistance = 9.5;
+    controls.minPolarAngle = Math.PI * 0.25;
+    controls.maxPolarAngle = Math.PI * 0.62;
+
+    // 通过 DataTexture 动态生成只有 4 个色阶的 GradientMap。
+    // NearestFilter 会保留色阶边界，MeshToonMaterial 因此得到大块亮暗面。
+    function createGradientMap(colors) {
+      const data = new Uint8Array(colors.length * 3);
+      colors.forEach((color, index) => {
+        const c = new THREE.Color(color);
+        data[index * 3] = Math.round(c.r * 255);
+        data[index * 3 + 1] = Math.round(c.g * 255);
+        data[index * 3 + 2] = Math.round(c.b * 255);
+      });
+
+      const gradient = new THREE.DataTexture(data, colors.length, 1, THREE.RGBFormat);
+      gradient.minFilter = THREE.NearestFilter;
+      gradient.magFilter = THREE.NearestFilter;
+      gradient.wrapS = THREE.ClampToEdgeWrapping;
+      gradient.wrapT = THREE.ClampToEdgeWrapping;
+      gradient.needsUpdate = true;
+      return gradient;
+    }
+
+    const gradientMap = createGradientMap([
+      0x24182e,
+      0x75415b,
+      0xd98670,
+      0xffdfb0,
+    ]);
+
+    const colors = {
+      fur: 0xe69570,
+      furLight: 0xffc090,
+      innerEar: 0xf58f9b,
+      eye: 0x20162c,
+      eyeGlow: 0xfff4d3,
+      nose: 0x56233e,
+      mouth: 0x311728,
+      paw: 0xf2a079,
+      collar: 0x5d76ca,
+      bell: 0xffd47f,
+      ground: 0x302a4a,
+      outline: 0x17131f,
+    };
+
+    const catRoot = new THREE.Group();
+    catRoot.userData.isCatRoot = true;
+    scene.add(catRoot);
+
+    function makeToonMaterial(color, options = {}) {
+      return new THREE.MeshToonMaterial({
+        color,
+        gradientMap,
+        flatShading: true,
+        ...options,
+      });
+    }
+
+    function addOutline(mesh, thickness = 1.045) {
+      const outline = new THREE.Mesh(
+        mesh.geometry,
+        new THREE.MeshBasicMaterial({
+          color: colors.outline,
+          side: THREE.BackSide,
+          depthWrite: false,
+        }),
+      );
+      outline.scale.setScalar(thickness);
+      outline.renderOrder = -1;
+      outline.userData.isOutline = true;
+      mesh.add(outline);
+    }
+
+    function toonMesh(geometry, color, options = {}) {
+      const mesh = new THREE.Mesh(geometry, makeToonMaterial(color, options.material));
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.isCatPart = true;
+      if (options.outline !== false) addOutline(mesh, options.outlineSize ?? 1.045);
+      return mesh;
+    }
+
+    const sphereGeometry = new THREE.SphereGeometry(1, 12, 8);
+    const capsuleGeometry = new THREE.CapsuleGeometry(1, 1, 6, 10);
+    const smallCapsuleGeometry = new THREE.CapsuleGeometry(1, 1, 5, 8);
+
+    const bodyGroup = new THREE.Group();
+    bodyGroup.position.y = 0.9;
+    catRoot.add(bodyGroup);
+
+    const body = toonMesh(capsuleGeometry, colors.fur, { outlineSize: 1.05 });
+    body.scale.set(0.82, 0.82, 0.7);
+    bodyGroup.add(body);
+
+    const bellyPatch = toonMesh(sphereGeometry, colors.furLight, { outlineSize: 1.035 });
+    bellyPatch.scale.set(0.59, 0.68, 0.16);
+    bellyPatch.position.set(0, -0.02, 0.61);
+    bodyGroup.add(bellyPatch);
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 1.92, 0.05);
+    catRoot.add(headGroup);
+
+    const head = toonMesh(sphereGeometry, colors.fur, { outlineSize: 1.045 });
+    head.scale.set(1.12, 1.0, 0.96);
+    headGroup.add(head);
+
+    const muzzle = toonMesh(sphereGeometry, colors.furLight, { outlineSize: 1.03 });
+    muzzle.scale.set(0.58, 0.39, 0.27);
+    muzzle.position.set(0, -0.2, 0.87);
+    headGroup.add(muzzle);
+
+    const nose = toonMesh(sphereGeometry, colors.nose, { outline: false });
+    nose.scale.set(0.12, 0.08, 0.1);
+    nose.position.set(0, -0.12, 1.09);
+    headGroup.add(nose);
+
+    const eyeL = toonMesh(sphereGeometry, colors.eye, { outline: false });
+    const eyeR = toonMesh(sphereGeometry, colors.eye, { outline: false });
+    eyeL.scale.set(0.13, 0.17, 0.11);
+    eyeR.scale.copy(eyeL.scale);
+    eyeL.position.set(-0.39, 0.1, 0.9);
+    eyeR.position.set(0.39, 0.1, 0.9);
+    headGroup.add(eyeL, eyeR);
+
+    const eyeGlowL = toonMesh(sphereGeometry, colors.eyeGlow, { outline: false });
+    const eyeGlowR = toonMesh(sphereGeometry, colors.eyeGlow, { outline: false });
+    eyeGlowL.scale.set(0.04, 0.05, 0.025);
+    eyeGlowR.scale.copy(eyeGlowL.scale);
+    eyeGlowL.position.set(-0.43, 0.16, 1.0);
+    eyeGlowR.position.set(0.35, 0.16, 1.0);
+    headGroup.add(eyeGlowL, eyeGlowR);
+
+    function createEar(side) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * 0.7, 0.68, -0.01);
+      pivot.rotation.z = side * -0.16;
+      const ear = toonMesh(sphereGeometry, colors.fur, { outlineSize: 1.05 });
+      ear.scale.set(0.45, 0.58, 0.28);
+      ear.rotation.z = side * 0.12;
+      pivot.add(ear);
+
+      const inner = toonMesh(sphereGeometry, colors.innerEar, { outlineSize: 1.025 });
+      inner.scale.set(0.58, 0.64, 0.5);
+      inner.position.z = 0.28;
+      ear.add(inner);
+      headGroup.add(pivot);
+      return pivot;
+    }
+
+    const earL = createEar(-1);
+    const earR = createEar(1);
+
+    const legsGroup = new THREE.Group();
+    catRoot.add(legsGroup);
+
+    function createLeg(x, z, phase) {
+      const pivot = new THREE.Group();
+      pivot.position.set(x, 0.34, z);
+      const leg = toonMesh(smallCapsuleGeometry, colors.fur, { outlineSize: 1.055 });
+      leg.scale.set(0.22, 0.42, 0.22);
+      leg.position.y = -0.18;
+      pivot.add(leg);
+
+      const paw = toonMesh(sphereGeometry, colors.paw, { outlineSize: 1.03 });
+      paw.scale.set(0.26, 0.15, 0.29);
+      paw.position.set(0, -0.55, 0.08);
+      pivot.add(paw);
+      legsGroup.add(pivot);
+      return { pivot, phase };
+    }
+
+    const legs = [
+      createLeg(-0.45, 0.34, 0),
+      createLeg(0.45, 0.34, Math.PI),
+      createLeg(-0.45, -0.29, Math.PI),
+      createLeg(0.45, -0.29, 0),
+    ];
+
+    const collar = toonMesh(new THREE.TorusGeometry(0.47, 0.055, 6, 16), colors.collar, { outlineSize: 1.025 });
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 1.47, 0.08);
+    catRoot.add(collar);
+
+    const bell = toonMesh(sphereGeometry, colors.bell, { outlineSize: 1.025 });
+    bell.scale.set(0.11, 0.12, 0.08);
+    bell.position.set(0, 1.39, 0.53);
+    catRoot.add(bell);
+
+    function createTailSegment(scale, position, rotation) {
+      const segment = new THREE.Group();
+      segment.position.copy(position);
+      segment.rotation.z = rotation;
+      const mesh = toonMesh(smallCapsuleGeometry, colors.fur, { outlineSize: 1.055 });
+      mesh.scale.copy(scale);
+      mesh.rotation.z = Math.PI / 2;
+      segment.add(mesh);
+      return segment;
+    }
+
+    const tailRoot = new THREE.Group();
+    tailRoot.position.set(0.72, 0.93, -0.25);
+    tailRoot.rotation.set(0, 0.2, -0.18);
+    catRoot.add(tailRoot);
+    const tailBase = createTailSegment(new THREE.Vector3(0.24, 0.42, 0.24), new THREE.Vector3(0.16, 0.17, 0), -0.35);
+    const tailMiddle = createTailSegment(new THREE.Vector3(0.2, 0.39, 0.2), new THREE.Vector3(0.5, 0.38, 0), -0.55);
+    const tailTip = createTailSegment(new THREE.Vector3(0.17, 0.32, 0.17), new THREE.Vector3(0.74, 0.57, 0), -0.85);
+    tailRoot.add(tailBase, tailMiddle, tailTip);
+
+    const whiskerMaterial = new THREE.LineBasicMaterial({ color: colors.outline, transparent: true, opacity: 0.82 });
+    function addWhisker(side, y, tilt) {
+      const points = [
+        new THREE.Vector3(side * 0.27, y, 1.01),
+        new THREE.Vector3(side * 0.77, y + tilt, 1.05),
+      ];
+      const geometry = new THREE.BufferGeometry().setFromPoints(points);
+      const line = new THREE.Line(geometry, whiskerMaterial);
+      line.userData.isCatPart = true;
+      headGroup.add(line);
+    }
+    addWhisker(-1, -0.23, 0.07);
+    addWhisker(-1, -0.31, 0);
+    addWhisker(-1, -0.39, -0.06);
+    addWhisker(1, -0.23, 0.07);
+    addWhisker(1, -0.31, 0);
+    addWhisker(1, -0.39, -0.06);
+
+    const floor = new THREE.Mesh(
+      new THREE.CircleGeometry(5.2, 48),
+      new THREE.MeshToonMaterial({ color: colors.ground, gradientMap, flatShading: true }),
+    );
+    floor.rotation.x = -Math.PI / 2;
+    floor.position.y = -0.23;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const shadowBlob = new THREE.Mesh(
+      new THREE.CircleGeometry(1.15, 32),
+      new THREE.MeshBasicMaterial({ color: 0x15101f, transparent: true, opacity: 0.28, depthWrite: false }),
+    );
+    shadowBlob.rotation.x = -Math.PI / 2;
+    shadowBlob.position.set(0, -0.215, 0);
+    shadowBlob.scale.set(1.15, 0.58, 1);
+    scene.add(shadowBlob);
+
+    const hemiLight = new THREE.HemisphereLight(0xfff2df, 0x433a64, 1.6);
+    scene.add(hemiLight);
+
+    // 斜向主光源制造清晰的明暗交界线。
+    const keyLight = new THREE.DirectionalLight(0xffe4c6, 3.2);
+    keyLight.position.set(-4.5, 6.5, 5.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.camera.near = 0.5;
+    keyLight.shadow.camera.far = 18;
+    keyLight.shadow.camera.left = -5;
+    keyLight.shadow.camera.right = 5;
+    keyLight.shadow.camera.top = 7;
+    keyLight.shadow.camera.bottom = -3;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x9da9ff, 0.75);
+    rimLight.position.set(4, 3, -4);
+    scene.add(rimLight);
+
+    class SpringValue {
+      constructor(value = 0, stiffness = 120, damping = 15) {
+        this.value = value;
+        this.velocity = 0;
+        this.stiffness = stiffness;
+        this.damping = damping;
+      }
+
+      update(target, delta) {
+        const force = (target - this.value) * this.stiffness;
+        this.velocity += force * delta;
+        this.velocity *= Math.exp(-this.damping * delta);
+        this.value += this.velocity * delta;
+        return this.value;
+      }
+    }
+
+    const earLSpring = new SpringValue(0, 105, 13);
+    const earRSpring = new SpringValue(0, 105, 13);
+    const tailYSpring = new SpringValue(0.2, 80, 11);
+    const tailZSpring = new SpringValue(-0.18, 70, 10);
+    const hoverSpring = new SpringValue(0, 90, 14);
+
+    const stateWeights = { stand: 1, walk: 0, sleep: 0 };
+    let targetState = "stand";
+    let isHovering = false;
+    let heartCooldown = 0;
+
+    function setState(nextState) {
+      if (!(nextState in stateWeights)) return;
+      targetState = nextState;
+      document.querySelectorAll("button[data-state]").forEach((button) => {
+        button.classList.toggle("active", button.dataset.state === nextState);
+      });
+    }
+
+    document.querySelectorAll("button[data-state]").forEach((button) => {
+      button.addEventListener("click", () => setState(button.dataset.state));
+    });
+
+    const heartTexture = (() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 128;
+      canvas.height = 128;
+      const context = canvas.getContext("2d");
+      context.translate(64, 66);
+      context.scale(0.9, 0.9);
+      context.beginPath();
+      context.moveTo(0, 42);
+      context.bezierCurveTo(-72, -4, -38, -48, 0, -20);
+      context.bezierCurveTo(38, -48, 72, -4, 0, 42);
+      context.closePath();
+      context.fillStyle = "#ff8ea9";
+      context.shadowColor = "rgba(255, 142, 169, 0.8)";
+      context.shadowBlur = 12;
+      context.fill();
+      return new THREE.CanvasTexture(canvas);
+    })();
+
+    const hearts = [];
+    function spawnHeart(count = 1) {
+      for (let index = 0; index < count; index += 1) {
+        const sprite = new THREE.Sprite(new THREE.SpriteMaterial({
+          map: heartTexture,
+          transparent: true,
+          depthWrite: false,
+          opacity: 0.95,
+        }));
+        sprite.position.set(
+          (Math.random() - 0.5) * 0.75,
+          2.18 + Math.random() * 0.3,
+          0.8 + Math.random() * 0.25,
+        );
+        const size = 0.16 + Math.random() * 0.14;
+        sprite.scale.setScalar(size);
+        scene.add(sprite);
+        hearts.push({
+          sprite,
+          life: 0,
+          maxLife: 1.0 + Math.random() * 0.7,
+          drift: (Math.random() - 0.5) * 0.4,
+          speed: 0.6 + Math.random() * 0.5,
+          spin: (Math.random() - 0.5) * 1.5,
+        });
+      }
+    }
+
+    function updateHearts(delta) {
+      for (let index = hearts.length - 1; index >= 0; index -= 1) {
+        const heart = hearts[index];
+        heart.life += delta;
+        heart.sprite.position.y += heart.speed * delta;
+        heart.sprite.position.x += heart.drift * delta;
+        heart.sprite.material.rotation += heart.spin * delta;
+        const progress = heart.life / heart.maxLife;
+        heart.sprite.material.opacity = Math.max(0, 1 - progress);
+        heart.sprite.scale.multiplyScalar(1 + delta * 0.28);
+        if (heart.life >= heart.maxLife) {
+          scene.remove(heart.sprite);
+          heart.sprite.material.dispose();
+          hearts.splice(index, 1);
+        }
+      }
+    }
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    function catRootFromObject(object) {
+      let current = object;
+      while (current) {
+        if (current.userData?.isCatRoot) return current;
+        current = current.parent;
+      }
+      return null;
+    }
+
+    function updatePointer(event) {
+      const bounds = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
+      pointer.y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hit = raycaster.intersectObjects([catRoot], true).find((entry) => !entry.object.userData.isOutline);
+      isHovering = Boolean(hit && catRootFromObject(hit.object));
+      renderer.domElement.style.cursor = isHovering ? "pointer" : "grab";
+      if (isHovering && heartCooldown <= 0) {
+        spawnHeart(1);
+        heartCooldown = 0.45;
+      }
+    }
+
+    renderer.domElement.addEventListener("pointermove", updatePointer);
+    renderer.domElement.addEventListener("pointerdown", (event) => {
+      updatePointer(event);
+      if (isHovering) spawnHeart(6);
+    });
+
+    const clock = new THREE.Clock();
+    let elapsed = 0;
+    function smoothStateWeights(delta) {
+      Object.keys(stateWeights).forEach((state) => {
+        const target = state === targetState ? 1 : 0;
+        stateWeights[state] = THREE.MathUtils.damp(stateWeights[state], target, 7.5, delta);
+      });
+      const total = stateWeights.stand + stateWeights.walk + stateWeights.sleep || 1;
+      Object.keys(stateWeights).forEach((state) => { stateWeights[state] /= total; });
+    }
+
+    function updateCat(delta) {
+      smoothStateWeights(delta);
+      const stand = stateWeights.stand;
+      const walk = stateWeights.walk;
+      const sleep = stateWeights.sleep;
+      const breathing = Math.sin(elapsed * 2.15) * 0.045;
+      const walkingBounce = Math.abs(Math.sin(elapsed * 7.5)) * 0.07;
+      const sleepingBreath = Math.sin(elapsed * 1.15) * 0.026;
+      const motion = walkingBounce * walk;
+
+      const hoverLift = hoverSpring.update(isHovering ? 1 : 0, delta);
+      catRoot.position.y = hoverLift * 0.045 - sleep * 0.06;
+      catRoot.rotation.y = THREE.MathUtils.damp(catRoot.rotation.y, Math.sin(elapsed * 0.9) * 0.025 * walk, 5, delta);
+
+      const verticalSquash = breathing * stand + sleepingBreath * sleep;
+      const stretch = verticalSquash + motion * 0.05;
+      // 呼吸采用横向收窄、纵向拉长的 Squash & Stretch。
+      body.scale.set(
+        0.82 * (1 - stretch * 0.75),
+        0.82 * (1 + stretch),
+        0.7 * (1 - stretch * 0.45),
+      );
+      bodyGroup.position.y = THREE.MathUtils.damp(bodyGroup.position.y, 0.9 + motion - sleep * 0.13, 8, delta);
+      bodyGroup.rotation.z = THREE.MathUtils.damp(bodyGroup.rotation.z, Math.sin(elapsed * 1.5) * 0.018 * walk, 8, delta);
+
+      headGroup.position.y = THREE.MathUtils.damp(headGroup.position.y, 1.92 + motion * 0.72 - sleep * 0.26, 8, delta);
+      headGroup.rotation.z = THREE.MathUtils.damp(headGroup.rotation.z, Math.sin(elapsed * 2.4) * 0.025 * walk, 8, delta);
+      headGroup.rotation.x = THREE.MathUtils.damp(headGroup.rotation.x, sleep * 0.16, 8, delta);
+      collar.position.y = THREE.MathUtils.damp(collar.position.y, 1.47 + motion * 0.68 - sleep * 0.22, 8, delta);
+      bell.position.y = collar.position.y - 0.08;
+
+      const eyeOpen = 1 - sleep * 0.82;
+      eyeL.scale.y = eyeR.scale.y = 0.17 * eyeOpen;
+      eyeGlowL.scale.y = eyeGlowR.scale.y = 0.05 * eyeOpen;
+
+      legs.forEach(({ pivot, phase }) => {
+        const step = Math.sin(elapsed * 7.5 + phase) * 0.32 * walk;
+        pivot.rotation.x = THREE.MathUtils.damp(pivot.rotation.x, step + sleep * (phase === 0 ? -0.28 : 0.22), 12, delta);
+        pivot.position.y = THREE.MathUtils.damp(pivot.position.y, 0.34 + motion * 0.32 - sleep * 0.1, 10, delta);
+      });
+
+      const earTarget = Math.sin(elapsed * 3.7) * 0.055 * (0.35 + walk) + (isHovering ? 0.12 : 0);
+      earL.rotation.z = THREE.MathUtils.damp(earL.rotation.z, 0.16 + earLSpring.update(-earTarget, delta), 10, delta);
+      earR.rotation.z = THREE.MathUtils.damp(earR.rotation.z, -0.16 + earRSpring.update(earTarget, delta), 10, delta);
+      earL.rotation.x = THREE.MathUtils.damp(earL.rotation.x, Math.sin(elapsed * 2.8) * 0.045 * walk, 9, delta);
+      earR.rotation.x = THREE.MathUtils.damp(earR.rotation.x, -Math.sin(elapsed * 2.8) * 0.045 * walk, 9, delta);
+
+      // 尾巴用弹簧数值驱动，目标角度持续变化后会产生阻尼摇摆。
+      const tailTargetY = 0.2 + Math.sin(elapsed * 2.8) * 0.34 * (0.5 + walk) + (isHovering ? 0.18 : 0);
+      const tailTargetZ = -0.18 + Math.sin(elapsed * 3.1 + 0.7) * 0.18 * (0.4 + walk);
+      tailRoot.rotation.y = tailYSpring.update(tailTargetY, delta);
+      tailRoot.rotation.z = tailZSpring.update(tailTargetZ, delta);
+      tailMiddle.rotation.z = THREE.MathUtils.damp(tailMiddle.rotation.z, -0.55 + Math.sin(elapsed * 4.1) * 0.12 * walk, 9, delta);
+      tailTip.rotation.z = THREE.MathUtils.damp(tailTip.rotation.z, -0.85 + Math.sin(elapsed * 4.8 + 0.5) * 0.2 * walk, 9, delta);
+
+      heartCooldown -= delta;
+      updateHearts(delta);
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const delta = Math.min(clock.getDelta(), 0.04);
+      elapsed += delta;
+      updateCat(delta);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

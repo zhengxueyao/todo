@@ -19,6 +19,7 @@ npm run dev
 
 - 前端：http://localhost:5173
 - 后端：http://localhost:3000
+- 3D 猫咪：http://localhost:5173/cat-world（登录后从 Todo 页右上角进入）
 - 健康检查：`GET /api/health`
 - 演示账号：`demo@example.com` / `Todo123456!`
 
@@ -69,6 +70,25 @@ TOKEN=$(curl -fsS http://localhost:3000/api/auth/login -H 'Content-Type: applica
 创建、查询详情、更新返回 `{ todo }`；删除返回 `{ success: true }`。
 错误统一返回 `{ error: "…" }`，状态包括 400、401、404、409、500。
 其他用户的 Todo 统一返回 404。密码使用 bcrypt 哈希，JWT 仅接受 HS256。
+
+## Three.js 立体小猫
+
+前端使用 Three.js 创建 `/cat-world` 页面。优先尝试免费高精度 GLB，再尝试带骨骼的公共 CDN 猫模型；
+加载期间及网络失败时显示平滑 Q 版毛绒布偶，保留所有交互。页面可切换云端猫与毛绒布偶，
+直接选择站立、踱步、蜷睡，猫咪会呼吸、眨眼、抖耳朵和摆尾。
+
+模型来源、授权、已知 CORS 限制、静态模型动画限制及完整实现方案见
+[`client/public/models/README.md`](client/public/models/README.md)。毛绒法线、粗糙度、sheen、
+Fresnel 轮廓光、实例化 shell fur 与弹簧动画代码在 `client/src/three/cat.ts`。
+
+页面支持：
+
+- `STAND_IDLE`、`WALK`、`SLEEP_CURLED` 三个姿势状态，随机每 8～15 秒平滑切换；
+- OrbitControls 鼠标拖动、滚轮缩放和触摸拖动；
+- Raycaster 检测鼠标是否悬停在猫身上，悬停时显示爱心粒子、pointer 光标、轻微缩放和耳朵抖动；
+- 触摸点击猫咪时同样会生成爱心粒子；
+- “换姿势”按钮和当前状态提示；
+- 代码中的所有体验参数集中在 `client/src/views/CatWorldView.vue` 的 `CONFIG` 对象。
 
 ## 构建与验证
 
