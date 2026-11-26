@@ -7,6 +7,7 @@ export interface Todo {
   id: string
   title: string
   completed: boolean
+  dueAt: string | null
   createdAt: string
   updatedAt: string
 }

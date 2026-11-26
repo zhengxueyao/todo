@@ -38,6 +38,7 @@ const credentialsSchema = z
 
 const createTodoSchema = z.object({
   title: z.string().trim().min(1, "Todo 标题不能为空").max(200, "Todo 标题不能超过 200 个字符"),
+  dueAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 
 const updateTodoSchema = z
@@ -49,8 +50,9 @@ const updateTodoSchema = z
       .max(200, "Todo 标题不能超过 200 个字符")
       .optional(),
     completed: z.boolean().optional(),
+    dueAt: z.string().datetime({ offset: true }).nullable().optional(),
   })
-  .refine((value) => value.title !== undefined || value.completed !== undefined, {
+  .refine((value) => value.title !== undefined || value.completed !== undefined || value.dueAt !== undefined, {
     message: "至少提供一个要更新的字段",
   });
 
@@ -139,7 +141,11 @@ app.get("/api/todos", async (c) => {
 app.post("/api/todos", async (c) => {
   const input = parseBody(createTodoSchema, await readBody(c));
   const todo = await prisma.todo.create({
-    data: { title: input.title, userId: c.get("userId") },
+    data: {
+      title: input.title,
+      userId: c.get("userId"),
+      dueAt: input.dueAt ? new Date(input.dueAt) : null,
+    },
   });
   return c.json({ todo }, 201);
 });
@@ -154,9 +160,13 @@ app.get("/api/todos/:id", async (c) => {
 
 app.patch("/api/todos/:id", async (c) => {
   const input = parseBody(updateTodoSchema, await readBody(c));
+  const data = {
+    ...input,
+    ...(input.dueAt !== undefined ? { dueAt: input.dueAt ? new Date(input.dueAt) : null } : {}),
+  };
   const todo = await prisma.todo.update({
     where: { id: c.req.param("id"), userId: c.get("userId") },
-    data: input,
+    data,
   });
   return c.json({ todo });
 });

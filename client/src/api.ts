@@ -60,11 +60,11 @@ export async function getTodos(token: string) {
   return response.todos
 }
 
-export async function createTodo(token: string, title: string) {
+export async function createTodo(token: string, title: string, dueAt: string | null = null) {
   const response = await request<{ todo: Todo }>('/api/todos', {
     method: 'POST',
     headers: authHeaders(token),
-    body: JSON.stringify({ title }),
+    body: JSON.stringify({ title, dueAt }),
   })
   return response.todo
 }
@@ -72,7 +72,7 @@ export async function createTodo(token: string, title: string) {
 export async function updateTodo(
   token: string,
   id: string,
-  changes: Partial<Pick<Todo, 'title' | 'completed'>>,
+  changes: Partial<Pick<Todo, 'title' | 'completed' | 'dueAt'>>,
 ) {
   const response = await request<{ todo: Todo }>(`/api/todos/${id}`, {
     method: 'PATCH',

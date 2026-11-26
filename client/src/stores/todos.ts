@@ -27,9 +27,9 @@ export const useTodosStore = defineStore('todos', () => {
     }
   }
 
-  async function addTodo(title: string) {
+  async function addTodo(title: string, dueAt: string | null = null) {
     if (!auth.token) return
-    const todo = await api.createTodo(auth.token, title)
+    const todo = await api.createTodo(auth.token, title, dueAt)
     todos.value.unshift(todo)
   }
 
@@ -39,9 +39,9 @@ export const useTodosStore = defineStore('todos', () => {
     replaceTodo(updated)
   }
 
-  async function renameTodo(todo: Todo, title: string) {
+  async function renameTodo(todo: Todo, title: string, dueAt: string | null = todo.dueAt) {
     if (!auth.token) return
-    const updated = await api.updateTodo(auth.token, todo.id, { title })
+    const updated = await api.updateTodo(auth.token, todo.id, { title, dueAt })
     replaceTodo(updated)
   }
 

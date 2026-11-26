@@ -84,12 +84,14 @@ test('注册、登录、Todo CRUD、鉴权与用户隔离', async (t) => {
   })
 
   await t.test('创建 Todo，修剪标题，读取列表与详情', async () => {
+    const dueAt = '2030-01-02T03:04:05.000Z'
     const result = await request('/todos', {
-      token, method: 'POST', body: { title: '  测试 Todo  ' },
+      token, method: 'POST', body: { title: '  测试 Todo  ', dueAt },
     })
     assert.equal(result.status, 201)
     assert.equal(result.data.todo.title, '测试 Todo')
     assert.equal(result.data.todo.completed, false)
+    assert.equal(new Date(result.data.todo.dueAt).toISOString(), dueAt)
     todoId = result.data.todo.id
     const list = await request('/todos', { token })
     assert.equal(list.status, 200)
@@ -133,11 +135,12 @@ test('注册、登录、Todo CRUD、鉴权与用户隔离', async (t) => {
 
   await t.test('更新标题和完成状态；删除后详情与列表均不再包含该项', async () => {
     const updated = await request(`/todos/${todoId}`, {
-      token, method: 'PATCH', body: { title: '已完成的测试', completed: true },
+      token, method: 'PATCH', body: { title: '已完成的测试', completed: true, dueAt: null },
     })
     assert.equal(updated.status, 200)
     assert.equal(updated.data.todo.title, '已完成的测试')
     assert.equal(updated.data.todo.completed, true)
+    assert.equal(updated.data.todo.dueAt, null)
     assert.equal((await request(`/todos/${todoId}`, { token, method: 'DELETE' })).status, 200)
     for (const method of ['GET', 'PATCH', 'DELETE']) {
       assert.equal((await request(`/todos/${todoId}`, {
